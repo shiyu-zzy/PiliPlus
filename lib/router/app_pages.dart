@@ -69,6 +69,7 @@ import 'package:PiliPlus/pages/video/view.dart';
 import 'package:PiliPlus/pages/webview/view.dart';
 import 'package:PiliPlus/pages/whisper/view.dart';
 import 'package:PiliPlus/pages/whisper_detail/view.dart';
+import 'package:PiliPlus/common/widgets/gesture/edge_back_gesture.dart';
 import 'package:PiliPlus/common/widgets/view_safe_area.dart';
 import 'package:get/get.dart';
 
@@ -93,7 +94,7 @@ class Routes {
     // 热门
     GetPage(name: '/hot', page: () => const HotPage()),
     // 视频详情
-    GetPage(name: '/videoV', page: () => const VideoDetailPageV()),
+    GetPage(name: '/videoV', page: () => const EdgeBackGesture(child: VideoDetailPageV())),
     //
     GetPage(name: '/webview', page: () => const WebviewPage()),
     // 设置
