@@ -3,27 +3,27 @@ import 'dart:io' show Platform;
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// 视频页的宽边缘右滑返回。
+/// 视频页的宽边缘右滑返回，转场跟手。
 ///
-/// iOS 的系统返回手势只在屏幕左缘 20pt 内起手才识别（Flutter 的
+/// 背景：iOS 的系统返回手势只在左缘 20pt 内起手才识别（Flutter
 /// `_kBackGestureWidth`），而本仓库在原生层关掉了 UIKit 的
 /// `interactivePopGestureRecognizer`（`SceneDelegate.swift:532`：只有一个
-/// 视图控制器，返回由 Flutter 处理）。Duo 合上外屏单手操作时，起手点
-/// 通常落在 20pt 之外，于是「右滑返回」经常没有反应。
+/// 视图控制器，返回由 Flutter 处理）。Duo 合上外屏单手操作时起手点常落在
+/// 20pt 之外，右滑经常没有反应。
 ///
-/// 这里在页面层补一个更宽（默认 64pt）的边缘识别器：
+/// 做法与 Flutter 内置的 Cupertino 返回手势一致：
 ///
-/// - 只在左侧条带内起手才参与竞争；
-/// - 横向移动 6pt 就认领，抢在播放器的 Pan（默认 18pt）之前，
-///   避免右滑被当成快进；
-/// - 纵向滑动不认领，音量/亮度手势不受影响；
-/// - 松手时右移超过 [popDistance] 才返回，误触不会乱跳。
+/// - 在左侧 [edgeWidth]（默认 64pt）内起手才参与竞争；
+/// - 横向移动 6pt 就认领，抢在播放器的 Pan（默认 18pt）之前；
+/// - 认领后直接驱动当前路由的 [AnimationController]，
+///   页面与下层页面都跟着手指移动，而不是松手才跳；
+/// - 松手时按速度与位置决定完成返回还是弹回（同 `_CupertinoBackGestureController`）；
+/// - 纵向滑动不认领，音量/亮度手势不受影响。
 class EdgeBackGesture extends StatefulWidget {
   const EdgeBackGesture({
     super.key,
     required this.child,
     this.edgeWidth = 64,
-    this.popDistance = 64,
   });
 
   final Widget child;
@@ -31,36 +31,102 @@ class EdgeBackGesture extends StatefulWidget {
   /// 左侧条带宽度（逻辑像素）。合上外屏约 390pt 宽，64pt 已足够宽。
   final double edgeWidth;
 
-  /// 松手时判定为返回所需的最小右移距离。
-  final double popDistance;
-
   @override
   State<EdgeBackGesture> createState() => _EdgeBackGestureState();
 }
 
 class _EdgeBackGestureState extends State<EdgeBackGesture> {
+  static const _minFlingVelocity = 1.0; // screens / second
+  static const _curve = Curves.fastEaseInToSlowEaseOut;
+  static const _duration = Duration(milliseconds: 300);
+
   late final _EdgeDragRecognizer _recognizer;
-  double _moved = 0;
+
+  AnimationController? _controller;
+  NavigatorState? _navigator;
+  bool _active = false;
 
   @override
   void initState() {
     super.initState();
     _recognizer = _EdgeDragRecognizer(edgeWidth: widget.edgeWidth)
-      ..onStart = ((_) => _moved = 0)
-      ..onUpdate = ((details) => _moved += details.delta.dx)
-      ..onEnd = ((_) {
-        if (_moved >= widget.popDistance) {
-          _moved = 0;
-          Navigator.of(context).maybePop();
-        }
-      })
-      ..onCancel = (() => _moved = 0);
+      ..onStart = _onStart
+      ..onUpdate = _onUpdate
+      ..onEnd = _onEnd
+      ..onCancel = _onCancel;
   }
 
   @override
   void dispose() {
+    if (_active) {
+      _navigator?.didStopUserGesture();
+      _active = false;
+    }
     _recognizer.dispose();
     super.dispose();
+  }
+
+  void _onStart(DragStartDetails details) {
+    _active = false;
+    final route = ModalRoute.of(context);
+    if (route is! PageRoute || route.isFirst) return;
+    // ignore: invalid_use_of_protected_member
+    final controller = route.controller;
+    if (controller == null || controller.status == AnimationStatus.dismissed) {
+      return;
+    }
+    _controller = controller;
+    _navigator = Navigator.of(context);
+    _active = true;
+    controller.stop();
+    _navigator!.didStartUserGesture();
+  }
+
+  void _onUpdate(DragUpdateDetails details) {
+    if (!_active) return;
+    final width = context.size?.width ?? MediaQuery.sizeOf(context).width;
+    final value = (_controller!.value - details.delta.dx / width)
+        .clamp(0.0, 1.0);
+    _controller!.value = value;
+  }
+
+  void _onEnd(DragEndDetails details) {
+    if (!_active) return;
+    final controller = _controller!;
+    final navigator = _navigator!;
+    final width = context.size?.width ?? MediaQuery.sizeOf(context).width;
+    final velocity = width == 0 ? 0.0 : details.velocity.pixelsPerSecond.dx / width;
+
+    // 向右甩（velocity > 0）= 返回；慢划则按页面已被拖走的比例判断。
+    final bool cancel = velocity.abs() >= _minFlingVelocity
+        ? velocity <= 0
+        : controller.value > 0.5;
+
+    if (cancel) {
+      controller.animateTo(1.0, duration: _duration, curve: _curve);
+    } else {
+      navigator.pop();
+      if (controller.isAnimating) {
+        controller.animateBack(0.0, duration: _duration, curve: _curve);
+      }
+    }
+
+    if (controller.isAnimating) {
+      late AnimationStatusListener listener;
+      listener = (status) {
+        navigator.didStopUserGesture();
+        controller.removeStatusListener(listener);
+      };
+      controller.addStatusListener(listener);
+    } else {
+      navigator.didStopUserGesture();
+    }
+    _active = false;
+  }
+
+  void _onCancel() {
+    if (!_active) return;
+    _onEnd(DragEndDetails());
   }
 
   @override
