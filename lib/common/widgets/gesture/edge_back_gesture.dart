@@ -38,7 +38,7 @@ class EdgeBackGesture extends StatefulWidget {
 class _EdgeBackGestureState extends State<EdgeBackGesture> {
   static const _minFlingVelocity = 1.0; // screens / second
   static const _curve = Curves.fastEaseInToSlowEaseOut;
-  static const _duration = Duration(milliseconds: 300);
+  static const _duration = Duration(milliseconds: 350);
 
   late final _EdgeDragRecognizer _recognizer;
 
