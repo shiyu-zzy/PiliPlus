@@ -23,12 +23,12 @@ class EdgeBackGesture extends StatefulWidget {
   const EdgeBackGesture({
     super.key,
     required this.child,
-    this.edgeWidth = 64,
+    this.edgeWidth = 48,
   });
 
   final Widget child;
 
-  /// 左侧条带宽度（逻辑像素）。合上外屏约 390pt 宽，64pt 已足够宽。
+  /// 左侧条带宽度（逻辑像素）。合上外屏约 390pt 宽，48pt 约占 12%。
   final double edgeWidth;
 
   @override
